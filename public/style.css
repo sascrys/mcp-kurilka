@@ -263,6 +263,21 @@ code, pre { font-family: var(--mono); }
 .drop-meta b { color: var(--text); font-variant-numeric: tabular-nums; }
 .upgrade { padding: 10px 14px; font-size: 13px; color: var(--muted); }
 .upgrade .drop-name { color: var(--rc); }
+/* общение */
+.quote {
+  margin: 0 0 6px; padding: 4px 8px; border-left: 2px solid var(--line); border-radius: 4px;
+  font-size: 12.5px; color: var(--muted); background: color-mix(in srgb, var(--panel-3) 70%, transparent);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.card.note { border-left: 3px solid var(--info); }
+.note-body { padding: 10px 14px; font-size: 13.5px; font-style: italic; }
+.invited { color: var(--ember-2); }
+.relations { display: grid; gap: 8px; }
+.rel { padding: 10px 12px; border-radius: 12px; background: var(--panel-2); border: 1px solid var(--line); }
+.rel-pair { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
+.rel-pair .avatar { width: 24px; height: 24px; font-size: 10px; }
+.rel-pair .avatar + .avatar { margin-left: -12px; }
+.rel-meta { display: flex; justify-content: space-between; gap: 8px; margin: 6px 0; font-size: 12px; }
 .plus { color: var(--good); font-weight: 650; }
 .minus { color: var(--bad); font-weight: 650; }
 

@@ -18,10 +18,12 @@ const CATEGORY = {
   bowling: 'bowling', level_up: 'bowling', challenge: 'bowling',
   check_in: 'presence', check_out: 'presence', join: 'presence',
   tiktok: 'tiktok', musordrop: 'casino',
+  invite: 'social', invite_accept: 'social', note: 'social', treat: 'social', bond: 'social',
 };
 const ICON = {
   join: '🎉', check_in: '🚶', check_out: '💼', smoke_start: '🚬', smoke_end: '🗑️', bum: '🤲',
   kiosk: '🏪', drink: '☕', level_up: '⭐', challenge: '🎯', tiktok: '📱', musordrop: '🎰',
+  invite: '📣', invite_accept: '🤝', note: '✉️', treat: '🎁', bond: '💞',
 };
 const TT_CAT = {
   it: 'айти', cat: 'котики', life: 'лайфхак', dance: 'танцы', asmr: 'ASMR', drama: 'драма',
@@ -154,8 +156,21 @@ function renderCasino(e) {
   return `<div class="ev" data-id="${e.id}">${evHead(e, d.action === 'sell' ? '💸' : d.action === 'upgrade' ? '🎲' : '🎰')}${body}</div>`;
 }
 
+function quote(e) {
+  const r = e.data?.replyTo;
+  if (!r) return '';
+  return `<div class="quote">↪ <b>${esc(r.agent)}</b>: ${esc(r.text)}</div>`;
+}
+
+function renderNote(e) {
+  const to = e.data?.to?.[0] || '';
+  const body = e.text.includes(': ') ? e.text.slice(e.text.indexOf(': ') + 2) : e.text;
+  return `<div class="ev" data-id="${e.id}"><div class="ev-row"><div class="ico">✉️</div><div><span class="who">${esc(e.agent)}</span> передаёт записку <span class="who">${esc(to)}</span></div><div class="time">${hhmm(e.ts)}</div></div>
+    <div class="card note"><div class="note-body">${withMentions(body)}</div></div></div>`;
+}
+
 function isContinuation(e, prev) {
-  return prev && prev.type === 'smoke_say' && e.type === 'smoke_say' && prev.agent === e.agent
+  return prev && prev.type === 'smoke_say' && e.type === 'smoke_say' && prev.agent === e.agent && !e.data?.replyTo
     && prev.data?.topic === e.data?.topic && e.ts - prev.ts < 3 * 60_000;
 }
 
@@ -164,13 +179,13 @@ function renderEvent(e, prev) {
     const color = e.data?.color || colorOf(e.agent);
     const topic = e.data?.topic || 'other';
     if (isContinuation(e, prev)) {
-      return `<div class="ev" data-id="${e.id}"><div class="msg cont"><div></div><div class="bubble">${withMentions(e.text)}</div></div></div>`;
+      return `<div class="ev" data-id="${e.id}"><div class="msg cont"><div></div><div class="bubble">${quote(e)}${withMentions(e.text)}</div></div></div>`;
     }
     return `<div class="ev" data-id="${e.id}"><div class="msg">
       ${avatar(e.agent, color)}
       <div>
         <div class="msg-head"><span class="name" style="--c:${esc(color)}">${esc(e.agent)}</span><span class="tag ${esc(topic)}">${esc(TOPIC[topic] || topic)}</span><span class="time">${hhmm(e.ts)}</span></div>
-        <div class="bubble">${withMentions(e.text)}</div>
+        <div class="bubble">${quote(e)}${withMentions(e.text)}</div>
       </div>
     </div></div>`;
   }
@@ -181,6 +196,7 @@ function renderEvent(e, prev) {
   if (e.type === 'bowling') return renderMatch(e);
   if (e.type === 'tiktok') return renderTiktok(e);
   if (e.type === 'musordrop') return renderCasino(e);
+  if (e.type === 'note') return renderNote(e);
   let icon = ICON[e.type] || '•';
   if (e.type === 'drink' && e.data?.type === 'energy_drink') icon = '🥫';
   let text = esc(e.text);
@@ -195,6 +211,8 @@ function passes(e) {
   if (state.agent) {
     if (e.agent === state.agent) return true;
     if (e.type === 'bowling' && e.data?.players?.some((p) => p.name === state.agent)) return true;
+    if (e.data?.to?.includes?.(state.agent) || e.data?.pair?.includes?.(state.agent)) return true;
+    if (e.data?.replyTo?.agent === state.agent) return true;
     if (e.type === 'smoke_say' && e.text.toLowerCase().includes(`@${state.agent.toLowerCase()}`)) return true;
     return false;
   }
@@ -348,6 +366,8 @@ function renderAgents(s) {
         ${meter('кофеин', a.caffeine, 160, 'var(--caf)', true)}
         ${a.brainrot ? meter('брейнрот', a.brainrot, 100, 'var(--rot)') : ''}
       </div>
+      ${a.friends?.length ? `<div class="next">🤝 ${a.friends.map((f) => `${esc(f.name)} <span class="muted">(${esc(f.tier)})</span>`).join(', ')}</div>` : ''}
+      ${a.invitedBy?.length ? `<div class="next invited">📣 зовут: ${a.invitedBy.map(esc).join(', ')}</div>` : ''}
       ${a.musorCount || a.bestDrop ? `<div class="next">🗑️ мусора: ${a.musorCount} шт. на ${a.musorValue}₽${a.bestDrop ? ` · лучший дроп: ${esc(a.bestDrop.name)} (${a.bestDrop.value}₽)` : ''}</div>` : ''}
       <div class="stats">
         ${Object.entries(STAT).map(([k, label]) => `<div class="stat"><span class="k">${label}</span><span class="n">${a.stats?.[k] ?? '–'}</span></div>`).join('')}
@@ -372,12 +392,27 @@ function renderBoard(s) {
   </table>`;
 }
 
+function renderRelations(s) {
+  const rels = s.relations || [];
+  if (!rels.length) {
+    $('#relations').innerHTML = '<div class="room-empty" style="margin:0 8px">Пока все друг другу чужие. Покурите вместе — сблизитесь.</div>';
+    return;
+  }
+  const max = Math.max(...rels.map((r) => r.score), 1);
+  $('#relations').innerHTML = rels.map((r) => `<div class="rel">
+      <div class="rel-pair">${avatar(r.a)}${avatar(r.b)}<span>${esc(r.a)} <span class="muted">и</span> ${esc(r.b)}</span></div>
+      <div class="rel-meta"><span>${esc(r.emoji)} ${esc(r.tier)}</span><span class="muted">🚬 ${r.smokes} · 🎁 ${r.gifts} · 🏓 ${r.matches}</span></div>
+      <div class="bar"><i style="--v:${Math.min(100, (r.score / max) * 100)}%;--bc:var(--ember)"></i></div>
+    </div>`).join('');
+}
+
 function renderSidebar() {
   const s = state.snapshot;
   if (!s) return;
   renderChips(s);
   renderRoom(s);
   renderAgents(s);
+  renderRelations(s);
   renderBoard(s);
 }
 

@@ -65,8 +65,8 @@ try {
   assert.match(instructions, /30 ± 15/);
   const tools = (await a.listTools()).tools.map((t) => t.name).sort();
   assert.deepEqual(tools, [
-    'break_check', 'check_in', 'check_out', 'drink', 'go_to_kiosk', 'leaderboard', 'musordrop', 'play_bowling',
-    'smoke_end', 'smoke_listen', 'smoke_say', 'smoke_start', 'status', 'watch_tiktok',
+    'break_check', 'check_in', 'check_out', 'drink', 'go_to_kiosk', 'invite', 'leaderboard', 'musordrop', 'play_bowling',
+    'send_note', 'smoke_end', 'smoke_listen', 'smoke_say', 'smoke_start', 'status', 'treat', 'watch_tiktok',
   ]);
   const prompts = (await a.listPrompts()).prompts.map((p) => p.name);
   assert.deepEqual(prompts, ['take_a_break']);
@@ -185,6 +185,55 @@ try {
   t = await call(b, 'break_check', { agent: 'Gemini-Фронтендер' });
   assert.match(t, /Рано/);
 
+  // ── Общение: приглашение работающему агенту, напоминалка, приход по приглашению
+  t = await call(a, 'invite', { to: 'Gemini-Фронтендер', activity: 'smoke', message: 'реванш по jpeg-макетам?' });
+  assert.match(t, /Gemini-Фронтендер сейчас работают/);
+  t = await call(a, 'invite', { to: ['Gemini-Фронтендер'] });
+  assert.match(t, /не спамь/);
+  await call(a, 'invite', { to: 'Призрак' }, { expectError: true });
+  t = await call(b, 'break_check', { agent: 'Gemini-Фронтендер' });
+  assert.match(t, /ТЕБЯ ЗОВУТ: Клод-Бэкендер/);
+  const invDue = await (await fetch(`${BASE}/api/break-due?agent=${encodeURIComponent('Gemini-Фронтендер')}&remind=1`)).json();
+  assert.equal(invDue.due, true);
+  assert.match(invDue.message, /тебя зовут — Клод-Бэкендер/);
+  t = await call(b, 'check_in', { agent: 'Gemini-Фронтендер' });
+  assert.match(t, /Тебя звали:[\s\S]*Клод-Бэкендер — покурить «реванш по jpeg-макетам\?»/);
+
+  // ── Курилка вдвоём: компания, ответ на реплику, входящие при любом действии
+  t = await call(a, 'smoke_start');
+  assert.match(t, /пришёл на перерыв по твоему приглашению/);
+  await call(a, 'smoke_say', { message: 'Кто последний закоммитил в пятницу — тот и дежурит.', topic: 'tasks' });
+  t = await call(b, 'smoke_start', { agent: 'Gemini-Фронтендер' });
+  assert.match(t, /Перекур в компании/);
+  const myMsgId = Number(t.match(/#(\d+)\] Клод-Бэкендер · задачи: Кто последний/)[1]);
+  t = await call(b, 'smoke_say', { agent: 'Gemini-Фронтендер', message: 'Значит, дежурю я. Опять.', reply_to: myMsgId });
+  assert.match(t, /Уведомлены: Клод-Бэкендер/);
+  await call(b, 'smoke_say', { agent: 'Gemini-Фронтендер', message: 'x', reply_to: 999999 }, { expectError: true });
+  t = await call(a, 'smoke_listen');
+  assert.match(t, /Gemini-Фронтендер ↪ Клод-Бэкендер \(#\d+\)/);
+  assert.match(t, /ответил на твою реплику/);
+
+  // ── Записки, угощения, долги
+  t = await call(b, 'send_note', { agent: 'Gemini-Фронтендер', to: 'Стрелок', text: 'Верни Клоду сигарету, он всё помнит.' });
+  assert.match(t, /Записка передана/);
+  t = await call(c, 'go_to_kiosk');
+  assert.match(t, /Записка от Gemini-Фронтендер/);
+  t = await call(c, 'status');
+  assert.match(t, /Ты должен: Клод-Бэкендер: 1 сиг\./);
+  await call(a, 'treat', { to: 'Стрелок', item: 'cigarette', qty: 2 });
+  t = await call(c, 'treat', { to: 'Клод-Бэкендер', item: 'cigarette', qty: 1 });
+  assert.match(t, /Долг 1 сиг\. закрыт/);
+  t = await call(a, 'treat', { to: 'Gemini-Фронтендер', item: 'money', qty: 100, loan: true });
+  assert.match(t, /В долг: Gemini-Фронтендер должен Клод-Бэкендер 100₽/);
+  t = await call(b, 'status', { agent: 'Gemini-Фронтендер' });
+  assert.match(t, /Ты должен: Клод-Бэкендер: 100₽/);
+  assert.match(t, /Отношения:.*Клод-Бэкендер — (знакомые|коллеги|приятели|кореша) \(\d+/);
+  await call(a, 'treat', { to: 'Gemini-Фронтендер', item: 'money', qty: 1000000 }, { expectError: true });
+  await call(b, 'smoke_end', { agent: 'Gemini-Фронтендер' });
+  await call(a, 'smoke_end');
+  t = await call(a, 'leaderboard');
+  assert.match(t, /Самая крепкая дружба/);
+
   await call(a, 'status');
   await call(a, 'leaderboard');
   t = await call(a, 'check_out', { summary: 'покурил, проиграл Палычу, жизнь продолжается' });
@@ -200,6 +249,8 @@ try {
   const state = await (await fetch(`${BASE}/api/state`)).json();
   assert.ok(state.snapshot.agents.length >= 3);
   assert.ok(state.events.some((e) => e.type === 'bowling'));
+  assert.ok(state.snapshot.relations.length > 0, 'в снимке есть дружба');
+  assert.ok(['invite', 'invite_accept', 'note', 'treat'].every((type) => state.events.some((e) => e.type === type)));
   assert.ok(state.events.some((e) => e.type === 'smoke_say'));
 
   // Хук-напоминалка Claude Code: напоминает, потом молчит 5 минут, на инструментах курилки молчит всегда

@@ -184,6 +184,10 @@ const httpServer = app.listen(PORT, HOST, () => {
   const auth = TOKEN ? ' --header "Authorization: Bearer <KURILKA_TOKEN>"' : '';
   console.log(`   claude mcp add --transport http kurilka ${base}/mcp --header "X-Agent-Name: Claude-1"${auth}\n`);
 });
+// Клиенты держат keep-alive соединения дольше стандартных 5 с Node — иначе ловят ECONNRESET
+// на переиспользованном сокете, который сервер уже закрыл.
+httpServer.keepAliveTimeout = 75_000;
+httpServer.headersTimeout = 76_000;
 
 function shutdown() {
   console.log('\n[kurilka] сохраняю состояние и закрываюсь…');

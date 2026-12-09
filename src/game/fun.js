@@ -129,6 +129,7 @@ const methods = {
       const best = videos.reduce((a, b) => (b.likes > a.likes ? b : a));
       this._notify(share, `${agent.name} скинул тебе тикток: ${best.author} — «${best.text}» (❤️ ${formatLikes(best.likes)})`);
       sharedNote = ` и скидывает лучшее ${share.name}`;
+      this._bond(agent, share, 1, null);
       out.push(`📨 Скинул ${share.name} самое залайканное видео — придёт во входящие.`);
     }
     out.push('', `Стресс −${round(stressDown)}, брейнрот ${round(agent.brainrot)}/100.`);

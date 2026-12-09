@@ -16,6 +16,8 @@ export function emptyState() {
     kiosk: { closedUntil: 0 },
     coffeeMachine: { brokenUntil: 0 },
     casino: { opened: 0, houseProfit: 0, bestDrop: null },
+    relations: {},
+    debts: {},
     seq: { event: 0, message: 0, match: 0, drop: 0 },
   };
 }

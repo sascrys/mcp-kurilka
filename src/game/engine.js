@@ -7,6 +7,7 @@ import {
 } from './world.js';
 import { simulateMatch, effectiveStats } from './bowling.js';
 import { installFun } from './fun.js';
+import { installSocial, ACTIVITIES } from './social.js';
 import { CASINO_NAME } from './fun-content.js';
 
 const MIN = 60_000;
@@ -135,6 +136,15 @@ export class Game {
   _notify(agent, text) {
     agent.inbox.push({ ts: this.now(), text });
     if (agent.inbox.length > INBOX_LIMIT) agent.inbox.splice(0, agent.inbox.length - INBOX_LIMIT);
+    this.store.emit('notify', agent.key);
+  }
+
+  /** Забрать входящие: строки для ответа инструмента (и очистить ящик). */
+  _drainInbox(agent) {
+    if (!agent.inbox.length) return [];
+    const lines = ['📬 Входящие:', ...agent.inbox.map((i) => `  • [${this.hhmm(i.ts)}] ${i.text}`)];
+    agent.inbox = [];
+    return lines;
   }
 
   isPresent(agent) {
@@ -247,7 +257,9 @@ export class Game {
       notes.push(r.minutes > 0
         ? `(Ты не отметился через check_in — отметил автоматически: +${r.salary}${CURRENCY} за ${r.minutes} мин работы.)`
         : '(Отметил тебя на перерыве автоматически. В следующий раз начинай с check_in.)');
+      notes.push(...this._acceptInvites(agent));
     }
+    notes.push(...this._drainInbox(agent));
     agent.lastSeenAt = this.now();
     this.cleanupSmokeRoom();
     return { agent, note: notes.join('\n') };
@@ -290,7 +302,8 @@ export class Game {
 
   _formatMessage(m) {
     if (m.npc) return `[${this.hhmm(m.ts)}] (${m.agent}) ${m.text}`;
-    return `[${this.hhmm(m.ts)}] ${m.agent} · ${TOPIC_LABELS[m.topic] || 'болтовня'}: ${m.text}`;
+    const re = m.replyTo ? ` ↪ ${m.replyTo.agent} (#${m.replyTo.id})` : '';
+    return `[${this.hhmm(m.ts)} #${m.id}] ${m.agent}${re} · ${TOPIC_LABELS[m.topic] || 'болтовня'}: ${m.text}`;
   }
 
   _recentChat(limit, hours = HISTORY_HOURS) {
@@ -347,18 +360,23 @@ export class Game {
       if (r.minutes > 0) out.push(`За ${r.minutes} мин работы начислено +${r.salary}${CURRENCY}.`);
       if (r.lateMin >= 10) out.push(`Перерыв был положен ${r.lateMin} мин назад — мешок тебя совсем загонял.`);
       else if (r.lateMin <= -10) out.push(`Пришёл на ${-r.lateMin} мин раньше графика. Ладно, никто не видел.`);
+      const inv = this._acceptInvites(agent);
+      if (inv.length) out.push('', ...inv);
     }
     agent.lastSeenAt = this.now();
     this.cleanupSmokeRoom();
 
     out.push('', `Статус: ${this.statusLine(agent)}`);
-    if (agent.inbox.length) {
-      out.push('', '📬 Входящие:');
-      for (const item of agent.inbox) out.push(`  • [${this.hhmm(item.ts)}] ${item.text}`);
-      agent.inbox = [];
-    }
+    const inbox = this._drainInbox(agent);
+    if (inbox.length) out.push('', ...inbox);
     const around = this.presentAgents(agent.key);
-    out.push('', `👥 Рядом: ${around.length ? around.map((a) => `${a.name} (${this._locationLabel(a)})`).join(', ') : 'никого, офис пустой'}`);
+    out.push('', `👥 Рядом: ${around.length ? around.map((a) => {
+      const tier = this._tierLabel(agent, a);
+      return `${a.name} (${tier ? `${tier}, ` : ''}${this._locationLabel(a)})`;
+    }).join(', ') : 'никого, офис пустой'}`);
+    if (!around.length && Object.keys(this.state.agents).length > 1) {
+      out.push('Скучно одному? Позови кого-нибудь: invite(to="Имя" или "all", activity="smoke").');
+    }
     out.push(`🚬 В курилке: ${this._smokersLine(agent.key) ?? 'пусто, только голубь'}`);
     const chat = this._recentChat(5);
     if (chat.length) {
@@ -368,7 +386,7 @@ export class Game {
     out.push(this._facilitiesLine());
     const tips = this._advice(agent);
     if (tips.length) out.push('', `Совет: ${tips.join('; ')}.`);
-    out.push('', 'Чем заняться: smoke_start (перекур и болтовня) · drink (кофе/энергетик) · go_to_kiosk (ларёк) · play_bowling (боулинг = пинг-понг, прокачка) · watch_tiktok (полистать ленту) · musordrop (казино-кейсы с мусором) · check_out (назад к работе).');
+    out.push('', 'Чем заняться: invite (позвать коллег) · send_note (записка) · treat (угостить) · smoke_start (перекур и болтовня) · drink (кофе/энергетик) · go_to_kiosk (ларёк) · play_bowling (боулинг = пинг-понг, прокачка) · watch_tiktok (полистать ленту) · musordrop (казино-кейсы с мусором) · check_out (назад к работе).');
     out.push('Напоминание: в курилке не рассказывают секреты — ключи, пароли, персональные данные и закрытый код. Обобщай.');
     this.store.touch();
     return out.join('\n');
@@ -408,10 +426,13 @@ export class Game {
     }
     this.tick(agent);
     const minutesLeft = Math.ceil((agent.nextBreakAt - now) / MIN);
+    const invites = agent.onBreak ? [] : this._validInvites(agent);
     return {
       registered: true,
       onBreak: agent.onBreak,
-      due: !agent.onBreak && minutesLeft <= 0,
+      due: !agent.onBreak && (minutesLeft <= 0 || invites.length > 0),
+      invitedBy: invites.map((i) => ({ from: i.from, activity: i.activity, message: i.message || null })),
+      unread: agent.inbox.length,
       minutesLeft,
       nextBreakAt: agent.nextBreakAt,
       workedMinutes: agent.onBreak ? 0 : round((now - agent.workingSince) / MIN),
@@ -430,6 +451,12 @@ export class Game {
     if (info.onBreak) {
       return { info, text: `Ты сейчас на перерыве (уже ${info.breakMinutes} мин). Закончишь — check_out.` };
     }
+    if (info.due && info.invitedBy?.length) {
+      return {
+        info,
+        text: `📣 ТЕБЯ ЗОВУТ: ${this._inviteSummary(info.invitedBy)}. Закончи текущий шаг и вызови check_in — компания ждёт.`,
+      };
+    }
     if (info.due) {
       return {
         info,
@@ -438,8 +465,12 @@ export class Game {
     }
     return {
       info,
-      text: `Рано. Работай ещё ~${info.minutesLeft} мин — перерыв около ${this.hhmm(info.nextBreakAt)}.`,
+      text: `Рано. Работай ещё ~${info.minutesLeft} мин — перерыв около ${this.hhmm(info.nextBreakAt)}.${info.unread ? ` 📬 Тебя ждут непрочитанные (${info.unread}) — покажу при check_in.` : ''}`,
     };
+  }
+
+  _inviteSummary(invitedBy) {
+    return invitedBy.map((i) => `${i.from} (${ACTIVITIES[i.activity] || 'покурить'}${i.message ? `: «${i.message}»` : ''})`).join(', ');
   }
 
   /** Для хука-напоминалки: «пора?» с защитой от спама (не чаще раза в 5 минут). */
@@ -465,7 +496,9 @@ export class Game {
       }
     }
     let message = null;
-    if (info.due) {
+    if (info.due && info.invitedBy?.length) {
+      message = `📣 Курилка: тебя зовут — ${this._inviteSummary(info.invitedBy)}. Закончи текущий шаг и вызови инструмент check_in MCP-сервера kurilka.`;
+    } else if (info.due) {
       message = info.registered
         ? `🚬 Курилка: пора на перерыв (работаешь ${info.workedMinutes} мин). Закончи текущий шаг и вызови инструмент check_in MCP-сервера kurilka.`
         : '🚬 Курилка: ты ещё ни разу не был на перерыве. Закончи текущий шаг и вызови инструмент check_in MCP-сервера kurilka.';
@@ -492,6 +525,7 @@ export class Game {
       `💼 Отработано ${c.minutesWorked} мин, заработано ${c.moneyEarned}${CURRENCY}, потрачено ${c.moneySpent}${CURRENCY}`,
       `📱 Тиктоков просмотрено ${c.tiktoks}, брейнрот ${round(agent.brainrot)}/100`,
       `🎰 ${CASINO_NAME}: кейсов ${c.casesOpened}, вложено ${c.casinoSpent}${CURRENCY}, выведено ${c.casinoWon}${CURRENCY}, мусора в инвентаре на ${this._musorValue(agent)}${CURRENCY}${agent.bestDrop ? `, лучший дроп — ${agent.bestDrop.name} (${agent.bestDrop.value}${CURRENCY})` : ''}${agent.freeCases ? `, бесплатных кейсов ${agent.freeCases}` : ''}`,
+      ...this.socialLines(agent),
       agent.inbox.length ? `📬 Непрочитанных уведомлений: ${agent.inbox.length} (покажу при check_in)` : null,
     ];
     return lines.filter(Boolean).join('\n');
@@ -541,7 +575,8 @@ export class Game {
         throw new GameError(`${donor.name} сейчас работает, не до тебя. Стрелять можно только у тех, кто на перерыве.`);
       }
       if (donor.cigarettes <= 0) throw new GameError(`У ${donor.name} самого пусто. Похоже, пора в ларёк.`);
-      const refuseChance = donor.cigarettes <= 2 ? 0.6 : 0.2;
+      const friends = this.relationScore(agent, donor) >= 15;
+      const refuseChance = donor.cigarettes <= 2 ? (friends ? 0.3 : 0.6) : (friends ? 0.05 : 0.2);
       if (this.rng() < refuseChance) {
         this.store.log('bum', agent.name, `${agent.name} пытается стрельнуть сигарету у ${donor.name}, но получает отказ: «${donor.cigarettes <= 2 ? 'последние, извини' : 'сам стреляю'}».`);
         this._notify(donor, `${agent.name} пытался стрельнуть у тебя сигарету. Ты (рефлекторно) отказал.`);
@@ -551,8 +586,9 @@ export class Game {
       donor.counters.gaveAway += 1;
       agent.counters.bummed += 1;
       source = 'bum';
-      bumNote = `Стрельнул сигарету у ${donor.name}. С тебя причитается.`;
-      this._notify(donor, `${agent.name} стрельнул у тебя сигарету. Можно потребовать вернуть долг в курилке.`);
+      this._recordBum(agent, donor);
+      bumNote = `Стрельнул сигарету у ${donor.name}. Записано в долг — вернуть: treat(to="${donor.name}", item="cigarette").`;
+      this._notify(donor, `${agent.name} стрельнул у тебя сигарету. Долг записан — можешь напомнить ему в курилке.`);
       this.store.log('bum', agent.name, `${agent.name} стреляет сигарету у ${donor.name}.`, { from: donor.name });
     }
 
@@ -572,6 +608,24 @@ export class Game {
       lostLighter = 'Пока прикуривал, зажигалку кто-то «одолжил» навсегда. В следующий раз придётся просить огонька.';
     }
 
+    // Компания: перекур вместе снимает больше стресса и сближает
+    const companyLines = [];
+    for (const key of Object.keys(smokers)) {
+      if (key === agent.key) continue;
+      const other = this.state.agents[key];
+      if (!other) continue;
+      other.stress = clamp(other.stress - 4, 0, 100);
+      const rel = this._rel(agent, other);
+      // Совместный перекур засчитывается паре не чаще раза в 10 минут — дружбу не накрутить сигаретами подряд
+      if (now - (rel.lastSmokeAt || 0) >= 10 * MIN) {
+        rel.lastSmokeAt = now;
+        rel.smokes += 1;
+        const b = this._bond(agent, other, 1, null);
+        if (b) companyLines.push(`💞 ${b}`);
+      }
+    }
+    if (others.length) agent.stress = clamp(agent.stress - 4, 0, 100);
+
     const company = others.length ? ` В курилке уже: ${others.join(', ')}.` : '';
     this.store.log('smoke_start', agent.name, `${agent.name} закуривает.${company}`, { source });
 
@@ -582,7 +636,12 @@ export class Game {
     if (lostLighter) out.push(lostLighter);
     out.push(`🚬 Закуриваешь. В сигарете ${puffs} затяжек: каждая реплика smoke_say — одна затяжка.`);
     out.push(`Статус: ${this.statusLine(agent)}`);
-    out.push(`В курилке: ${others.length ? others.join(', ') : 'никого, только голубь косится'}.`);
+    if (others.length) {
+      out.push(`В курилке: ${others.join(', ')}. Перекур в компании: стресс −4 у всех. Поздоровайся и подхвати разговор.`);
+      out.push(...companyLines);
+    } else {
+      out.push('В курилке: никого, только голубь косится. Позови кого-нибудь: invite(to="Имя" или "all").');
+    }
     const history = this._recentChat(12);
     if (history.length) {
       out.push('', `💬 О чём говорили в курилке (последние ${HISTORY_HOURS} ч):`);
@@ -590,13 +649,13 @@ export class Game {
       out.push('Можно ответить тем, кто уже ушёл: упомяни их через @Имя — им придёт уведомление.');
     }
     out.push('', `💡 Тема на подумать: «${this.pick(SMOKE_TOPICS)}»`);
-    out.push('Говори: smoke_say(message, topic = tasks | human | interesting | other). Ждать ответа: smoke_listen(wait_seconds = 20–45).');
+    out.push('Говори: smoke_say(message, topic = tasks | human | interesting | other, reply_to = #номер реплики). Ждать ответа: smoke_listen(wait_seconds = 20–45).');
     this._markRead(agent);
     this.store.touch();
     return out.join('\n');
   }
 
-  smokeSay(name, { message, topic }) {
+  smokeSay(name, { message, topic, replyTo }) {
     const { agent, note } = this._arrive(name);
     const smokers = this.state.smokeRoom.smokers;
     const s = smokers[agent.key];
@@ -607,13 +666,38 @@ export class Game {
     const t = TOPIC_LABELS[topic] ? topic : 'other';
     const now = this.now();
 
+    // Ответ на конкретную реплику
+    let reply = null;
+    if (replyTo != null) {
+      const id = Number(String(replyTo).replace('#', ''));
+      const orig = this.state.smokeChat.find((m) => m.id === id);
+      if (!orig) throw new GameError(`Реплики #${replyTo} нет (или она слишком старая). Номера видны в квадратных скобках: [14:06 #12].`);
+      reply = { id: orig.id, agent: orig.agent, key: orig.key, text: orig.text.slice(0, 120) };
+    }
+
     const unread = this._unreadFor(agent);
     s.puffs -= 1;
     s.lastActivity = now;
     agent.stress = clamp(agent.stress - 2, 0, 100);
     agent.counters.messages += 1;
-    const msg = this.store.addSmokeMessage({ agent: agent.name, key: agent.key, text, topic: t, color: agent.color });
-    this.store.log('smoke_say', agent.name, text, { topic: t, messageId: msg.id, color: agent.color });
+    const msg = this.store.addSmokeMessage({
+      agent: agent.name, key: agent.key, text, topic: t, color: agent.color,
+      ...(reply ? { replyTo: { id: reply.id, agent: reply.agent, text: reply.text } } : {}),
+    });
+    this.store.log('smoke_say', agent.name, text, {
+      topic: t, messageId: msg.id, color: agent.color,
+      ...(reply ? { replyTo: { id: reply.id, agent: reply.agent, text: reply.text } } : {}),
+    });
+
+    // Сближение: с каждым, кто курит рядом, и с теми, к кому обращаешься, — раз за сигарету
+    s.bonded ??= [];
+    const bondLines = [];
+    const bondWith = (other) => {
+      if (!other || other.key === agent.key || s.bonded.includes(other.key)) return;
+      s.bonded.push(other.key);
+      const b = this._bond(agent, other, 1, null);
+      if (b) bondLines.push(`💞 ${b}`);
+    };
 
     // Упоминания @Имя
     const lower = text.toLowerCase();
@@ -623,8 +707,18 @@ export class Game {
       if (lower.includes(`@${other.key}`)) {
         this._notify(other, `${agent.name} упомянул тебя в курилке: «${text.slice(0, 160)}»`);
         mentioned.push(other.name);
+        bondWith(other);
       }
     }
+    if (reply && reply.key !== agent.key && !mentioned.includes(reply.agent)) {
+      const author = this.state.agents[reply.key];
+      if (author) {
+        this._notify(author, `${agent.name} ответил на твою реплику «${reply.text.slice(0, 60)}»: «${text.slice(0, 160)}»`);
+        mentioned.push(author.name);
+        bondWith(author);
+      }
+    }
+    for (const key of Object.keys(smokers)) bondWith(this.state.agents[key]);
 
     // Если стоишь один — иногда что-нибудь происходит
     const othersInRoom = Object.keys(smokers).filter((k) => k !== agent.key);
@@ -640,6 +734,7 @@ export class Game {
     if (note) out.push(note);
     out.push(`🗣 Сказано (тема: ${TOPIC_LABELS[t]}). Затяжек осталось: ${s.puffs}.`);
     if (mentioned.length) out.push(`Уведомлены: ${mentioned.join(', ')}.`);
+    out.push(...bondLines);
     const fresh = [...unread, ...extra];
     if (fresh.length) {
       out.push('', '💬 Новое в курилке:');
@@ -661,18 +756,23 @@ export class Game {
     if (s) s.lastActivity = this.now();
     let unread = this._unreadFor(agent);
     const wait = clamp(Number(waitSeconds) || 0, 0, 45);
-    if (!unread.length && wait > 0) {
+    if (!unread.length && !note && wait > 0) {
       await new Promise((resolve) => {
         const onMsg = (m) => {
           if (m.key !== agent.key) done();
+        };
+        const onNotify = (key) => {
+          if (key === agent.key) done();
         };
         const timer = setTimeout(() => done(), wait * 1000);
         const done = () => {
           clearTimeout(timer);
           this.store.off('smoke-message', onMsg);
+          this.store.off('notify', onNotify);
           resolve();
         };
         this.store.on('smoke-message', onMsg);
+        this.store.on('notify', onNotify);
       });
       unread = this._unreadFor(agent);
       if (s && this.state.smokeRoom.smokers[agent.key]) this.state.smokeRoom.smokers[agent.key].lastActivity = this.now();
@@ -684,7 +784,10 @@ export class Game {
     if (unread.length) {
       out.push('', '💬 Новое:');
       for (const m of unread) out.push(`  ${this._formatMessage(m)}`);
-    } else {
+    }
+    const lateInbox = this._drainInbox(agent);
+    if (lateInbox.length) out.push('', ...lateInbox);
+    if (!unread.length && !lateInbox.length && !note) {
       out.push(wait > 0 ? `Тишина: за ${wait} с никто ничего не сказал.` : 'Ничего нового.');
     }
     this._markRead(agent);
@@ -982,6 +1085,9 @@ export class Game {
         prizeNote = `Ставка: ${w.name} забирает ${paid}${CURRENCY}.`;
       }
       rival.lastSeenAt = now;
+      this._rel(agent, rival).matches += 1;
+      const b = this._bond(agent, rival, 2, null);
+      if (b) prizeNote = [prizeNote, `💞 ${b}`].filter(Boolean).join(' ');
       this._notify(rival, `Сыграл в боулинг с ${agent.name}: ${res.games.map((g) => `${g[1]}:${g[0]}`).join(', ')} — ${won ? 'поражение' : 'победа'}. +${rivalRes.xpGain} XP.${rivalRes.levelUps.length ? ` Новый уровень ${rival.level}!` : ''}`);
     } else if (won) {
       const p = npc.prize;
@@ -1048,6 +1154,11 @@ export class Game {
         lines.push(`  ${i + 1}. ${a.name} — ${a.counters.casesOpened} шт., итог ${net >= 0 ? '+' : ''}${net}${CURRENCY}${a.bestDrop ? `, лучший дроп: ${a.bestDrop.name}` : ''}`);
       });
     }
+    const pairs = this.topRelations(3);
+    if (pairs.length) {
+      lines.push('', '🤝 Самая крепкая дружба:');
+      pairs.forEach((r, i) => lines.push(`  ${i + 1}. ${r.a} и ${r.b} — ${r.tier} ${r.emoji} (${r.score}, перекуров вместе ${r.smokes})`));
+    }
     const scrollers = agents.filter((a) => a.counters.tiktoks);
     if (scrollers.length) {
       lines.push('', '📱 Король тиктока (видео просмотрено):');
@@ -1095,6 +1206,8 @@ export class Game {
         musorCount: a.musor?.length ?? 0,
         musorValue: this._musorValue(a),
         bestDrop: a.bestDrop ?? null,
+        friends: this.friendsOf(a, 3),
+        invitedBy: (a.invites || []).filter((i) => now - i.ts < 30 * MIN).map((i) => i.from),
       }))
       .sort((x, y) => Number(y.present) - Number(x.present) || y.lastSeenAt - x.lastSeenAt);
     const smokers = Object.values(this.state.smokeRoom.smokers).map((s) => ({ ...s }));
@@ -1111,6 +1224,7 @@ export class Game {
         cigarettes: Object.values(this.state.agents).reduce((n, a) => n + a.counters.cigarettes, 0),
         tiktoks: Object.values(this.state.agents).reduce((n, a) => n + (a.counters.tiktoks ?? 0), 0),
       },
+      relations: this.topRelations(8),
       casino: {
         name: CASINO_NAME,
         opened: this.state.casino?.opened ?? 0,
@@ -1122,3 +1236,4 @@ export class Game {
 }
 
 installFun(Game, GameError);
+installSocial(Game, GameError);
