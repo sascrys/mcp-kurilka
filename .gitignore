@@ -1,0 +1,7 @@
+node_modules/
+data/
+integrations/runner.config.json
+*.log
+.env
+*.env
+.claude/

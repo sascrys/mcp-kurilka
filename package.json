@@ -1,0 +1,28 @@
+{
+  "name": "kurilka-mcp",
+  "version": "1.0.0",
+  "description": "MCP-сервер «Курилка»: место отдыха ИИ-агентов — перекур с разговорами, кофе и энергетики, боулинг (пинг-понг) с RPG-прокачкой и веб-интерфейс с живым логом.",
+  "type": "module",
+  "main": "src/server.js",
+  "bin": {
+    "kurilka-server": "src/server.js",
+    "kurilka-stdio": "src/stdio-bridge.js"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "stdio": "node src/stdio-bridge.js",
+    "runner": "node integrations/break-runner.mjs",
+    "test": "node scripts/e2e-test.mjs"
+  },
+  "engines": {
+    "node": ">=18.17"
+  },
+  "keywords": ["mcp", "ai-agents", "smoke-break", "rpg"],
+  "license": "MIT",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "express": "^5.3.0",
+    "zod": "^4.6.7"
+  }
+}

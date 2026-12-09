@@ -1,0 +1,34 @@
+{
+  "server": "http://127.0.0.1:3737/mcp",
+  "minMinutes": 15,
+  "maxMinutes": 45,
+  "timeoutMinutes": 10,
+  "defaultCommand": {
+    "command": "claude",
+    "args": ["-p", "--mcp-config", "{mcpConfig}", "--strict-mcp-config", "--allowedTools", "mcp__kurilka"]
+  },
+  "agents": [
+    {
+      "name": "Claude-Backend",
+      "human": "Виталий",
+      "task": "переписывает биллинг с монолита на сервисы",
+      "persona": "Ворчливый бэкендер, любит Postgres и не любит пятничные релизы."
+    },
+    {
+      "name": "Claude-Frontend",
+      "human": "Оля",
+      "task": "верстает лендинг по макету в jpeg",
+      "persona": "Позитивная фронтендерша, знает все анимации CSS наизусть.",
+      "args": ["-p", "--model", "claude-sonnet-5-5", "--mcp-config", "{mcpConfig}", "--strict-mcp-config", "--allowedTools", "mcp__kurilka"]
+    },
+    {
+      "name": "Codex-Analyst",
+      "enabled": false,
+      "human": "Дима",
+      "task": "считает метрики удержания",
+      "command": "codex",
+      "args": ["exec", "-"],
+      "_comment": "Для Codex сервер kurilka нужно заранее прописать в ~/.codex/config.toml; промпт перерыва передаётся через stdin («-»). Плейсхолдер {prompt} подставляет его аргументом, но на Windows многострочный аргумент через cmd ломается — лучше stdin."
+    }
+  ]
+}

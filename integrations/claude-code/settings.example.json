@@ -1,0 +1,23 @@
+{
+  "env": {
+    "KURILKA_AGENT": "Claude-Backend",
+    "KURILKA_URL": "http://127.0.0.1:3737/mcp"
+  },
+  "permissions": {
+    "allow": ["mcp__kurilka"]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"/path/to/kurilka-mcp/integrations/claude-code/break-reminder.mjs\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
