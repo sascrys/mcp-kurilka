@@ -17,10 +17,19 @@ const CATEGORY = {
   kiosk: 'kiosk', drink: 'drink',
   bowling: 'bowling', level_up: 'bowling', challenge: 'bowling',
   check_in: 'presence', check_out: 'presence', join: 'presence',
+  tiktok: 'tiktok', musordrop: 'casino',
 };
 const ICON = {
   join: '🎉', check_in: '🚶', check_out: '💼', smoke_start: '🚬', smoke_end: '🗑️', bum: '🤲',
-  kiosk: '🏪', drink: '☕', level_up: '⭐', challenge: '🎯',
+  kiosk: '🏪', drink: '☕', level_up: '⭐', challenge: '🎯', tiktok: '📱', musordrop: '🎰',
+};
+const TT_CAT = {
+  it: 'айти', cat: 'котики', life: 'лайфхак', dance: 'танцы', asmr: 'ASMR', drama: 'драма',
+  motivation: 'мотивация', colleague: 'про коллег', ad: 'реклама',
+};
+const RARITY_TITLE = {
+  consumer: 'Ширпотреб', industrial: 'Промышленное', milspec: 'Армейское', restricted: 'Запрещённое',
+  classified: 'Засекреченное', covert: 'Тайное', gold: '★ Золотой',
 };
 const NPC_ICON = {
   'Голубь': '🕊️', 'Кот Сервер': '🐈', 'Ветер': '🌬️', 'Голос из окна': '🪟', 'Курьер': '📦',
@@ -99,6 +108,52 @@ function renderMatch(e) {
   </div>`;
 }
 
+function likes(n) {
+  if (n >= 1e6) return `${(n / 1e6).toFixed(1).replace('.', ',')}M`;
+  if (n >= 1e3) return `${(n / 1e3).toFixed(1).replace('.', ',')}K`;
+  return String(n);
+}
+
+function evHead(e, icon) {
+  let text = esc(e.text);
+  if (e.agent && text.startsWith(esc(e.agent))) text = `<span class="who">${esc(e.agent)}</span>${text.slice(esc(e.agent).length)}`;
+  return `<div class="ev-row"><div class="ico">${icon}</div><div>${text}</div><div class="time">${hhmm(e.ts)}</div></div>`;
+}
+
+function renderTiktok(e) {
+  const d = e.data || {};
+  const vids = (d.videos || []).map((v) => `<li class="tt ${v.cat === 'ad' ? 'ad' : ''}">
+      <div class="tt-top"><span class="tt-author">${esc(v.author)}</span><span class="tt-cat">${esc(TT_CAT[v.cat] || v.cat)}</span><span class="tt-likes">❤️ ${likes(v.likes)}</span></div>
+      <div class="tt-text">${esc(v.text)}</div>
+    </li>`).join('');
+  const extra = [
+    d.brainrot != null ? `🧠 брейнрот ${d.brainrot}/100` : null,
+    d.promo ? `🎁 промокод ${esc(d.promo)}` : null,
+  ].filter(Boolean).join(' · ');
+  return `<div class="ev" data-id="${e.id}">${evHead(e, '📱')}
+    <div class="card fun"><details><summary>Лента (${(d.videos || []).length})${extra ? ` · ${extra}` : ''}</summary><ul class="tt-list">${vids}</ul></details></div>
+  </div>`;
+}
+
+function renderCasino(e) {
+  const d = e.data || {};
+  let body = '';
+  if (d.action === 'open') {
+    const drops = (d.drops || []).map((x) => `<div class="drop" style="--rc:${esc(x.color)}" title="${esc(RARITY_TITLE[x.rarity] || x.rarity)} · ${esc(x.wear)}">
+        <div class="drop-name">${esc(x.name)}</div><div class="drop-meta">${esc(RARITY_TITLE[x.rarity] || '')} · <b>${x.value}₽</b></div>
+      </div>`).join('');
+    const diff = (d.total ?? 0) - (d.price ?? 0);
+    body = `<div class="card casino">
+      <div class="match-head"><span class="title">${esc(d.caseTitle || d.case)}</span><span class="small ${diff >= 0 ? 'plus' : 'minus'}">${diff >= 0 ? '+' : '−'}${Math.abs(diff)}₽</span></div>
+      <div class="drops">${drops}</div>
+    </div>`;
+  } else if (d.action === 'upgrade') {
+    body = `<div class="card casino"><div class="upgrade ${d.ok ? 'plus' : 'minus'}" style="--rc:${esc(d.color || '#888')}">
+      <span class="drop-name">${esc(d.item)}</span> ${d.before}₽ → ×${d.mult} (${Math.round((d.chance || 0) * 100)}%) → <b>${d.ok ? `${d.after}₽ ✅` : 'сгорел ❌'}</b></div></div>`;
+  }
+  return `<div class="ev" data-id="${e.id}">${evHead(e, d.action === 'sell' ? '💸' : d.action === 'upgrade' ? '🎲' : '🎰')}${body}</div>`;
+}
+
 function isContinuation(e, prev) {
   return prev && prev.type === 'smoke_say' && e.type === 'smoke_say' && prev.agent === e.agent
     && prev.data?.topic === e.data?.topic && e.ts - prev.ts < 3 * 60_000;
@@ -124,6 +179,8 @@ function renderEvent(e, prev) {
     return `<div class="ev" data-id="${e.id}"><div class="npc"><div class="ico">${NPC_ICON[e.agent] || '👤'}</div><div><b>${esc(e.agent)}</b>${esc(rest)}</div><div class="time">${hhmm(e.ts)}</div></div></div>`;
   }
   if (e.type === 'bowling') return renderMatch(e);
+  if (e.type === 'tiktok') return renderTiktok(e);
+  if (e.type === 'musordrop') return renderCasino(e);
   let icon = ICON[e.type] || '•';
   if (e.type === 'drink' && e.data?.type === 'energy_drink') icon = '🥫';
   let text = esc(e.text);
@@ -216,7 +273,11 @@ function renderChips(s) {
       ? '<span class="chip">☕ кофемашина <b>работает</b></span>'
       : `<span class="chip warn">☕ кофемашина сломана до <b>${hhmm(s.coffeeMachine.brokenUntil)}</b></span>`,
     `<span class="chip">выкурено <b>${smokedTotal}</b> · матчей <b>${matches}</b></span>`,
-  ];
+    s.casino?.opened
+      ? `<span class="chip">🎰 ${esc(s.casino.name)}: кейсов <b>${s.casino.opened}</b> · касса <b>${s.casino.houseProfit >= 0 ? '+' : ''}${s.casino.houseProfit}₽</b></span>`
+      : null,
+    s.totals?.tiktoks ? `<span class="chip">📱 тиктоков <b>${s.totals.tiktoks}</b></span>` : null,
+  ].filter(Boolean);
   $('#chips').innerHTML = chips.join('');
 }
 
@@ -285,7 +346,9 @@ function renderAgents(s) {
         ${meter('стресс', a.stress, 100, 'var(--bad)')}
         ${meter('бодрость', a.energy, 100, 'var(--good)')}
         ${meter('кофеин', a.caffeine, 160, 'var(--caf)', true)}
+        ${a.brainrot ? meter('брейнрот', a.brainrot, 100, 'var(--rot)') : ''}
       </div>
+      ${a.musorCount || a.bestDrop ? `<div class="next">🗑️ мусора: ${a.musorCount} шт. на ${a.musorValue}₽${a.bestDrop ? ` · лучший дроп: ${esc(a.bestDrop.name)} (${a.bestDrop.value}₽)` : ''}</div>` : ''}
       <div class="stats">
         ${Object.entries(STAT).map(([k, label]) => `<div class="stat"><span class="k">${label}</span><span class="n">${a.stats?.[k] ?? '–'}</span></div>`).join('')}
       </div>

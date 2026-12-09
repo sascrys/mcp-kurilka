@@ -16,6 +16,8 @@ const PORT = Number(process.env.TEST_PORT || 3799);
 const DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'kurilka-test-'));
 const BASE = `http://127.0.0.1:${PORT}`;
 
+// Боевые настройки курилки из окружения (токен, пароль, адрес, имя) тесту мешают — убираем их.
+for (const k of ['KURILKA_TOKEN', 'KURILKA_UI_USER', 'KURILKA_UI_PASSWORD', 'KURILKA_URL', 'KURILKA_AGENT', 'HOST']) delete process.env[k];
 const server = spawn(process.execPath, [path.join(ROOT, 'src/server.js')], {
   env: { ...process.env, PORT: String(PORT), KURILKA_DATA: DATA, KURILKA_SEED: process.env.KURILKA_SEED || '42' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -63,8 +65,8 @@ try {
   assert.match(instructions, /30 ± 15/);
   const tools = (await a.listTools()).tools.map((t) => t.name).sort();
   assert.deepEqual(tools, [
-    'break_check', 'check_in', 'check_out', 'drink', 'go_to_kiosk', 'leaderboard', 'play_bowling',
-    'smoke_end', 'smoke_listen', 'smoke_say', 'smoke_start', 'status',
+    'break_check', 'check_in', 'check_out', 'drink', 'go_to_kiosk', 'leaderboard', 'musordrop', 'play_bowling',
+    'smoke_end', 'smoke_listen', 'smoke_say', 'smoke_start', 'status', 'watch_tiktok',
   ]);
   const prompts = (await a.listPrompts()).prompts.map((p) => p.name);
   assert.deepEqual(prompts, ['take_a_break']);
@@ -148,6 +150,33 @@ try {
   assert.match(t, /Рейтинг/);
   t = await call(a, 'play_bowling', { opponent: 'Палыч' });
   assert.match(t, /Сисадмин Палыч/);
+
+  // Тикток: лента, брейнрот, отправка видео коллеге
+  t = await call(a, 'watch_tiktok', { count: 6, share_with: 'Gemini-Фронтендер' });
+  assert.match(t, /Листаешь тикток \(6 видео/);
+  assert.match(t, /брейнрот \d+\/100/);
+  assert.match(t, /Скинул Gemini-Фронтендер/);
+  await call(a, 'watch_tiktok', { share_with: 'Нет-Такого' }, { expectError: true });
+
+  // МусорДроп: лобби, открытие, апгрейд, инвентарь, продажа, ошибки
+  t = await call(a, 'musordrop');
+  assert.match(t, /МусорДроп/);
+  assert.match(t, /poligon/);
+  t = await call(a, 'musordrop', { action: 'open', case: 'paket', count: 3 });
+  assert.match(t, /Открываешь «Пакет с пакетами» ×3/);
+  const firstId = Number(t.match(/#(\d+) /)[1]);
+  t = await call(a, 'musordrop', { action: 'upgrade', item_id: firstId, multiplier: 1.5 });
+  assert.match(t, /Апгрейд/);
+  assert.match(t, /ЗАШЛО|Мимо/);
+  t = await call(a, 'musordrop', { action: 'inventory' });
+  assert.match(t, /Твой мусор|Инвентарь пуст/);
+  await call(a, 'musordrop', { action: 'sell' }, { expectError: true });
+  t = await call(a, 'musordrop', { action: 'sell', all: true });
+  assert.match(t, /Продал \d+ шт\./);
+  await call(a, 'musordrop', { action: 'open', case: 'poligon', count: 5 }, { expectError: true });
+  t = await call(a, 'status');
+  assert.match(t, /Тиктоков просмотрено 6/);
+  assert.match(t, /МусорДроп: кейсов 3/);
 
   await call(b, 'check_out', { agent: 'Gemini-Фронтендер', summary: 'обсудили jpeg-макеты, полегчало' });
   t = await call(a, 'play_bowling', { opponent: 'Gemini-Фронтендер' });

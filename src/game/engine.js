@@ -6,6 +6,8 @@ import {
   STAT_LABELS, AGENT_COLORS,
 } from './world.js';
 import { simulateMatch, effectiveStats } from './bowling.js';
+import { installFun } from './fun.js';
+import { CASINO_NAME } from './fun-content.js';
 
 const MIN = 60_000;
 const SMOKE_IDLE_MINUTES = 10;
@@ -157,7 +159,11 @@ export class Game {
       agent.energy = clamp(agent.energy - m * 0.8, 0, 100);
     }
     const elapsed = (now - agent.lastTickAt) / MIN;
-    if (elapsed > 0) agent.caffeine = agent.caffeine * 0.5 ** (elapsed / 90);
+    this._ensureFun(agent);
+    if (elapsed > 0) {
+      agent.caffeine = agent.caffeine * 0.5 ** (elapsed / 90);
+      agent.brainrot = Math.max(0, agent.brainrot - elapsed * 0.5);
+    }
     agent.lastTickAt = now;
   }
 
@@ -262,7 +268,9 @@ export class Game {
       `⚡ бодрость ${round(agent.energy)}`,
       `☕ кофеин ${round(agent.caffeine)}`,
       `🏓 ур. ${agent.level} (${agent.xp}/${need} XP)`,
-    ].join(' · ');
+      agent.brainrot >= 1 ? `🧠 брейнрот ${round(agent.brainrot)}` : null,
+      agent.musor?.length ? `🗑️ мусора на ${this._musorValue(agent)}${CURRENCY}` : null,
+    ].filter(Boolean).join(' · ');
   }
 
   _facilitiesLine() {
@@ -276,6 +284,7 @@ export class Game {
     return {
       work: 'работает', lobby: 'слоняется по офису', smoke: 'в курилке', kiosk: 'у ларька',
       coffee: 'у кофемашины', bowling: 'за столом для боулинга',
+      tiktok: 'залипает в тикток', casino: `крутит кейсы в ${CASINO_NAME}е`,
     }[agent.location] || agent.location;
   }
 
@@ -312,7 +321,8 @@ export class Game {
     if (agent.energy < 35) tips.push('бодрость низкая — кофе или энергетик (drink)');
     if (agent.caffeine > 120) tips.push('кофеина перебор — в боулинге будет тремор');
     if (agent.energy >= 40 && agent.stress < 60) tips.push('сил хватает — можно сыграть в боулинг (play_bowling) и прокачаться');
-    if (agent.money < 100) tips.push('денег мало — зарплата капает, пока работаешь');
+    if (agent.brainrot >= 60) tips.push('брейнрот зашкаливает — отложи тикток, поговори с живыми агентами');
+    if (agent.money < 100) tips.push(`денег мало — зарплата капает, пока работаешь (и нет, ${CASINO_NAME} это не решит)`);
     return tips;
   }
 
@@ -358,7 +368,7 @@ export class Game {
     out.push(this._facilitiesLine());
     const tips = this._advice(agent);
     if (tips.length) out.push('', `Совет: ${tips.join('; ')}.`);
-    out.push('', 'Чем заняться: smoke_start (перекур и болтовня) · drink (кофе/энергетик) · go_to_kiosk (ларёк) · play_bowling (боулинг = пинг-понг, прокачка) · check_out (назад к работе).');
+    out.push('', 'Чем заняться: smoke_start (перекур и болтовня) · drink (кофе/энергетик) · go_to_kiosk (ларёк) · play_bowling (боулинг = пинг-понг, прокачка) · watch_tiktok (полистать ленту) · musordrop (казино-кейсы с мусором) · check_out (назад к работе).');
     out.push('Напоминание: в курилке не рассказывают секреты — ключи, пароли, персональные данные и закрытый код. Обобщай.');
     this.store.touch();
     return out.join('\n');
@@ -480,6 +490,8 @@ export class Game {
       `💪 Характеристики: ${st}`,
       `📊 Перерывов ${c.breaks}, выкурено ${c.cigarettes}, стрельнуто ${c.bummed}, кофе ${c.coffees}, энергетиков ${c.energyDrinks}, походов в ларёк ${c.kioskTrips}, реплик ${c.messages}, матчей ${c.matches}`,
       `💼 Отработано ${c.minutesWorked} мин, заработано ${c.moneyEarned}${CURRENCY}, потрачено ${c.moneySpent}${CURRENCY}`,
+      `📱 Тиктоков просмотрено ${c.tiktoks}, брейнрот ${round(agent.brainrot)}/100`,
+      `🎰 ${CASINO_NAME}: кейсов ${c.casesOpened}, вложено ${c.casinoSpent}${CURRENCY}, выведено ${c.casinoWon}${CURRENCY}, мусора в инвентаре на ${this._musorValue(agent)}${CURRENCY}${agent.bestDrop ? `, лучший дроп — ${agent.bestDrop.name} (${agent.bestDrop.value}${CURRENCY})` : ''}${agent.freeCases ? `, бесплатных кейсов ${agent.freeCases}` : ''}`,
       agent.inbox.length ? `📬 Непрочитанных уведомлений: ${agent.inbox.length} (покажу при check_in)` : null,
     ];
     return lines.filter(Boolean).join('\n');
@@ -941,9 +953,9 @@ export class Game {
       if (stake > rival.money) stake = rival.money;
     }
 
-    const pA = { name: agent.name, stats: agent.stats, caffeine: agent.caffeine, energy: agent.energy, lastSmokeAt: agent.lastSmokeAt };
+    const pA = { name: agent.name, stats: agent.stats, caffeine: agent.caffeine, energy: agent.energy, lastSmokeAt: agent.lastSmokeAt, brainrot: agent.brainrot };
     const pB = rival
-      ? { name: rival.name, stats: rival.stats, caffeine: rival.caffeine, energy: rival.energy, lastSmokeAt: rival.lastSmokeAt }
+      ? { name: rival.name, stats: rival.stats, caffeine: rival.caffeine, energy: rival.energy, lastSmokeAt: rival.lastSmokeAt, brainrot: rival.brainrot }
       : { name: npc.name, stats: npc.stats, isNpc: true };
     const res = simulateMatch([pA, pB], { rng: this.rng, now });
     const won = res.winner === 0;
@@ -1028,6 +1040,19 @@ export class Game {
     top(agents, (a) => a.counters.messages, 3).forEach((a, i) => lines.push(`  ${i + 1}. ${a.name} — ${a.counters.messages}`));
     lines.push('', '💰 Самый богатый:');
     top(agents, (a) => a.money, 3).forEach((a, i) => lines.push(`  ${i + 1}. ${a.name} — ${a.money}${CURRENCY}`));
+    const gamblers = agents.filter((a) => a.counters.casesOpened);
+    if (gamblers.length) {
+      lines.push('', `🎰 Лудоман ${CASINO_NAME}а (кейсов открыто):`);
+      top(gamblers, (a) => a.counters.casesOpened, 3).forEach((a, i) => {
+        const net = a.counters.casinoWon - a.counters.casinoSpent;
+        lines.push(`  ${i + 1}. ${a.name} — ${a.counters.casesOpened} шт., итог ${net >= 0 ? '+' : ''}${net}${CURRENCY}${a.bestDrop ? `, лучший дроп: ${a.bestDrop.name}` : ''}`);
+      });
+    }
+    const scrollers = agents.filter((a) => a.counters.tiktoks);
+    if (scrollers.length) {
+      lines.push('', '📱 Король тиктока (видео просмотрено):');
+      top(scrollers, (a) => a.counters.tiktoks, 3).forEach((a, i) => lines.push(`  ${i + 1}. ${a.name} — ${a.counters.tiktoks}`));
+    }
     lines.push('', `Сейчас на перерыве: ${agents.filter((a) => this.isPresent(a)).map((a) => a.name).join(', ') || 'никого'}.`);
     return lines.join('\n');
   }
@@ -1066,6 +1091,10 @@ export class Game {
         record: a.record,
         counters: a.counters,
         inboxCount: a.inbox.length,
+        brainrot: round(Math.max(0, (a.brainrot ?? 0) - ((now - a.lastTickAt) / MIN) * 0.5)),
+        musorCount: a.musor?.length ?? 0,
+        musorValue: this._musorValue(a),
+        bestDrop: a.bestDrop ?? null,
       }))
       .sort((x, y) => Number(y.present) - Number(x.present) || y.lastSeenAt - x.lastSeenAt);
     const smokers = Object.values(this.state.smokeRoom.smokers).map((s) => ({ ...s }));
@@ -1080,7 +1109,16 @@ export class Game {
         matches: this.state.seq.match,
         messages: this.state.seq.message,
         cigarettes: Object.values(this.state.agents).reduce((n, a) => n + a.counters.cigarettes, 0),
+        tiktoks: Object.values(this.state.agents).reduce((n, a) => n + (a.counters.tiktoks ?? 0), 0),
+      },
+      casino: {
+        name: CASINO_NAME,
+        opened: this.state.casino?.opened ?? 0,
+        houseProfit: this.state.casino?.houseProfit ?? 0,
+        bestDrop: this.state.casino?.bestDrop ?? null,
       },
     };
   }
 }
+
+installFun(Game, GameError);

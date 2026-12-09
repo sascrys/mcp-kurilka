@@ -15,7 +15,8 @@ export function emptyState() {
     smokeChat: [],
     kiosk: { closedUntil: 0 },
     coffeeMachine: { brokenUntil: 0 },
-    seq: { event: 0, message: 0, match: 0 },
+    casino: { opened: 0, houseProfit: 0, bestDrop: null },
+    seq: { event: 0, message: 0, match: 0, drop: 0 },
   };
 }
 

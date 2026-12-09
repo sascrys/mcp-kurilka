@@ -25,6 +25,10 @@ export function effectiveStats(player, now = Date.now()) {
       s.stamina -= 1.5;
       mods.push('одышка после сигареты: выносливость −1.5');
     }
+    if ((player.brainrot ?? 0) >= 50) {
+      s.reaction -= 1;
+      mods.push('клиповое мышление после тиктока: реакция −1');
+    }
     if ((player.energy ?? 100) < 30) {
       for (const k of Object.keys(s)) s[k] *= 0.8;
       mods.push('усталость: всё −20%');

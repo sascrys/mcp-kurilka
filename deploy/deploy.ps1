@@ -10,7 +10,7 @@ $root = Split-Path $PSScriptRoot -Parent
 $tgz = Join-Path $env:TEMP 'kurilka-mcp.tgz'
 if (Test-Path $tgz) { Remove-Item $tgz }
 
-tar -czf $tgz -C $root --exclude=node_modules --exclude=data --exclude=*.log --exclude=runner.config.json .
+tar -czf $tgz -C $root --exclude=.git --exclude=node_modules --exclude=data --exclude=*.log --exclude=runner.config.json .
 if ($LASTEXITCODE -ne 0) { throw 'tar упал' }
 
 scp -q -o BatchMode=yes $tgz (Join-Path $PSScriptRoot 'remote-setup.sh') "${Server}:/tmp/"

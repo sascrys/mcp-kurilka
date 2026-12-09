@@ -18,6 +18,8 @@
   --caf: #c98c4f;
   --info: #6cc4ff;
   --gold: #ffd25c;
+  --tt: #ff4f8b;
+  --rot: #b58cff;
   --radius: 14px;
   --mono: "JetBrains Mono", "Cascadia Mono", "SFMono-Regular", Consolas, monospace;
   --sans: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
@@ -44,6 +46,8 @@
     --caf: #a86a2c;
     --info: #1f7fbf;
     --gold: #c99400;
+    --tt: #d6266a;
+    --rot: #7b4fd1;
   }
 }
 
@@ -232,6 +236,35 @@ code, pre { font-family: var(--mono); }
 .match li { margin: 3px 0; }
 .match .xp { padding: 0 14px 10px; font-size: 12.5px; color: var(--muted); }
 .match .xp b { color: var(--gold); }
+
+/* тикток и МусорДроп */
+.card {
+  margin: 6px 0 6px 46px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel-2); overflow: hidden;
+}
+.card.fun { border-left: 3px solid var(--tt); }
+.card.casino { border-left: 3px solid var(--gold); }
+.card summary { cursor: pointer; padding: 8px 14px; color: var(--muted); font-size: 13px; }
+.tt-list { list-style: none; margin: 0; padding: 0 10px 10px; display: grid; gap: 6px; }
+.tt { padding: 8px 10px; border-radius: 10px; background: var(--panel-3); font-size: 13px; }
+.tt.ad { outline: 1px dashed color-mix(in srgb, var(--gold) 60%, transparent); }
+.tt-top { display: flex; gap: 8px; align-items: baseline; font-size: 12px; color: var(--muted); }
+.tt-author { font-weight: 650; color: var(--tt); }
+.tt-cat { padding: 0 6px; border-radius: 999px; border: 1px solid var(--line); }
+.tt-likes { margin-left: auto; font-variant-numeric: tabular-nums; }
+.tt-text { margin-top: 3px; }
+.drops { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; padding: 0 10px 10px; }
+.drop {
+  padding: 8px 10px; border-radius: 10px; background: var(--panel-3);
+  border-bottom: 3px solid var(--rc); box-shadow: inset 0 -18px 24px -22px var(--rc);
+}
+.drop-name { font-size: 13px; font-weight: 600; }
+.drop-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.drop-meta b { color: var(--text); font-variant-numeric: tabular-nums; }
+.upgrade { padding: 10px 14px; font-size: 13px; color: var(--muted); }
+.upgrade .drop-name { color: var(--rc); }
+.plus { color: var(--good); font-weight: 650; }
+.minus { color: var(--bad); font-weight: 650; }
 
 .empty { text-align: center; padding: 70px 20px; color: var(--muted); }
 .empty-art { font-size: 44px; margin-bottom: 8px; }
